@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "Entry" ADD COLUMN     "orderStatus" TEXT NOT NULL DEFAULT 'PENDING',
+ADD COLUMN     "status" TEXT NOT NULL DEFAULT 'ACTIVE';

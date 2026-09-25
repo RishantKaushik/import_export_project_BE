@@ -1,0 +1,41 @@
+import { Router } from "express";
+import authRoutes from "./auth.routes";
+import userRoutes from "./user.routes";
+import productRoutes from "./product.routes";
+import rateRoutes from "./rate.routes";
+import entryRoutes from "./entry.routes";
+import challanRoutes from "./challan.routes";
+import profileRoutes from "./profile.routes";
+
+export const router = Router();
+
+router.get("/", (_req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "Import Export Project API"
+  });
+});
+
+router.use(
+  "/auth",
+  authRoutes
+);
+router.use(
+  "/users",
+  userRoutes
+);
+router.use(
+  "/products",
+  productRoutes
+);
+router.use(
+  "/rates",
+  rateRoutes
+);
+router.use(
+  "/entries",
+  entryRoutes
+);
+router.use("/profile", profileRoutes);
+router.use("/challans", challanRoutes);
+

@@ -1,0 +1,12 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+const express_1 = require("express");
+const rate_controller_1 = require("../controllers/rate.controller");
+const auth_middleware_1 = require("../middleware/auth.middleware");
+const role_middleware_1 = require("../middleware/role.middleware");
+const router = (0, express_1.Router)();
+router.use(auth_middleware_1.authenticate, (0, role_middleware_1.authorizeRoles)("ADMIN"));
+router.post("/", rate_controller_1.createRateController);
+router.get("/", rate_controller_1.getRatesController);
+router.get("/product/:productId/active", rate_controller_1.getActiveRateController);
+exports.default = router;
