@@ -266,7 +266,11 @@ export const updateEntry = async (
 
     const existing = await tx.entry.findUnique({
       where: { id: entryId },
-      include: { items: true, challan: { include: { items: true } } }
+      include: {
+        items: true,
+        challan: { include: { items: true } },
+        trip: true
+      }
     });
 
     if (!existing) {
@@ -289,6 +293,17 @@ export const updateEntry = async (
       throw new AppError(
         409,
         "This receipt is on an invoice. Cancel the invoice to change it."
+      );
+    }
+
+    if (
+      data.truckNo !== undefined &&
+      data.truckNo !== existing.truckNo &&
+      existing.trip?.dispatchedAt
+    ) {
+      throw new AppError(
+        409,
+        `The truck was set by trip ${existing.trip.tripNo} and cannot change`
       );
     }
 

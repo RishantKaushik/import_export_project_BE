@@ -105,6 +105,11 @@ test("a trip moves its receipts through dispatch and delivery", async () => {
   assert.equal(saved.challan.truckNo, vehicle.vehicleNo);
   assert.equal(saved.challan.driverName, driver.name);
 
+  const newTruck = await api.call("PUT", `/entries/${first.id}`, owner.token, {
+    truckNo: "OTHER"
+  });
+  assert.equal(newTruck.status, 409, "truck set by the trip");
+
   assert.equal((await post(`${path}/dispatch`)).status, 409, "twice");
   assert.equal((await post(`${path}/cancel`)).status, 409, "on the road");
   assert.equal(
