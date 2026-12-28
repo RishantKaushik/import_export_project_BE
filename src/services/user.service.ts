@@ -234,8 +234,16 @@ export const updateUser = async (
 
 export const updateUserStatus = async (
   id: number,
-  isActive: boolean
+  isActive: boolean,
+  currentUserId: number
 ) => {
+  if (id === currentUserId && !isActive) {
+    throw new AppError(
+      400,
+      "You cannot deactivate your own account"
+    );
+  }
+
   const user = await prisma.user.findUnique({
     where: { id }
   });

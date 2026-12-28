@@ -4,6 +4,7 @@ import {
   createEntryController,
   updateEntryController,
   getAllEntriesController,
+  voidEntryController,
   getEntryByChallanIdController,
   getEntryByReceiptNumberController
 } from "../controllers/entry.controller";
@@ -17,35 +18,43 @@ import {
 
 const router = Router();
 
-router.use(
-  authenticate,
-  authorizeRoles("RETAILER")
+router.use(authenticate);
+
+// Admins can look at every receipt and void one. Only retailers issue and
+// edit receipts.
+router.post(
+  "/",
+  authorizeRoles("RETAILER"),
+  createEntryController
+);
+
+router.put(
+  "/:id",
+  authorizeRoles("RETAILER"),
+  updateEntryController
 );
 
 router.post(
-  "/",
-  authenticate,
-  createEntryController
+  "/:id/void",
+  authorizeRoles("ADMIN", "RETAILER"),
+  voidEntryController
 );
-router.put(
-  "/:id",
-  authenticate,
-  updateEntryController
-);
+
 router.get(
   "/",
-  authenticate,
+  authorizeRoles("ADMIN", "RETAILER"),
   getAllEntriesController
 );
+
 router.get(
   "/receipt/:receiptNo",
-  authenticate,
+  authorizeRoles("ADMIN", "RETAILER"),
   getEntryByReceiptNumberController
 );
 
 router.get(
   "/challan/:challanId",
-  authenticate,
+  authorizeRoles("ADMIN", "RETAILER"),
   getEntryByChallanIdController
 );
 

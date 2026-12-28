@@ -2,17 +2,21 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 
+import { env } from "./config/env";
 import { router } from "./routes";
 import { notFoundMiddleware } from "./middleware/not-found.middleware";
 import { errorMiddleware } from "./middleware/error.middleware";
 
 const app = express();
 
+app.set("trust proxy", env.trustProxy);
+
 app.use(helmet());
 
 app.use(
   cors({
-    origin: true,
+    // Without a list, every address is allowed, as before.
+    origin: env.corsOrigins.length > 0 ? env.corsOrigins : true,
     credentials: true
   })
 );

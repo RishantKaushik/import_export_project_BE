@@ -36,7 +36,21 @@ interface GetEntriesInput {
   role: UserRole;
   page?: number;
   limit?: number;
+  search?: string;
+  status?: EntryStatus;
 }
+
+export const ENTRY_STATUSES = ["ACTIVE", "VOID"] as const;
+export type EntryStatus = (typeof ENTRY_STATUSES)[number];
+
+export interface Viewer {
+  id: number;
+  role: UserRole;
+}
+
+/** Admins see every receipt, retailers only their own. */
+const visibleTo = (viewer: Viewer): Prisma.EntryWhereInput =>
+  viewer.role === "ADMIN" ? {} : { retailerId: viewer.id };
 
 /** Largest total a Decimal(14, 2) column can hold. */
 const MAX_TOTAL_AMOUNT = new Prisma.Decimal("999999999999.99");
@@ -263,6 +277,10 @@ export const updateEntry = async (
       );
     }
 
+    if (existing.status === "VOID") {
+      throw new AppError(409, "A void receipt cannot be changed");
+    }
+
     const { items, ...details } = data;
     const entryUpdate: Prisma.EntryUpdateInput = { ...details };
     const { challan } = existing;
@@ -336,21 +354,93 @@ export const updateEntry = async (
   });
 };
 
+/**
+ * Cancels a receipt. It stays in the records, marked as void, so that its
+ * number and amounts can still be accounted for.
+ */
+export const voidEntry = async (
+  entryId: number,
+  viewer: Viewer,
+  reason: string
+) => {
+  // The status check is part of the update, so that a receipt can only be
+  // voided once.
+  const { count } = await prisma.entry.updateMany({
+    where: {
+      id: entryId,
+      status: { not: "VOID" },
+      ...visibleTo(viewer)
+    },
+    data: {
+      status: "VOID",
+      voidReason: reason,
+      voidedAt: new Date(),
+      voidedById: viewer.id
+    }
+  });
+
+  const entry = await prisma.entry.findFirst({
+    where: { id: entryId, ...visibleTo(viewer) },
+    include: entryDetails
+  });
+
+  if (!entry) {
+    throw new AppError(404, "Receipt not found");
+  }
+
+  if (count === 0) {
+    throw new AppError(409, "This receipt is already void");
+  }
+
+  return entry;
+};
+
 export const getAllEntries = async ({
   userId,
   role,
   page = 1,
-  limit = 20
+  limit = 20,
+  search,
+  status
 }: GetEntriesInput) => {
-  const where: Prisma.EntryWhereInput =
-    role === "ADMIN" ? {} : { retailerId: userId };
+  const contains = search
+    ? ({ contains: search, mode: "insensitive" } as const)
+    : undefined;
+
+  const where: Prisma.EntryWhereInput = {
+    ...visibleTo({ id: userId, role }),
+    ...(status ? { status } : {}),
+    ...(contains
+      ? {
+          OR: [
+            { receiptNumber: contains },
+            { consignorName: contains },
+            { consigneeName: contains },
+            { truckNo: contains }
+          ]
+        }
+      : {})
+  };
 
   const [entries, total] = await prisma.$transaction([
     prisma.entry.findMany({
       where,
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * limit,
-      take: limit
+      take: limit,
+      include: {
+        retailer: { select: { id: true, name: true } },
+        challan: {
+          select: {
+            id: true,
+            truckNo: true,
+            driverName: true,
+            fromLocation: true,
+            toLocation: true,
+            creationDate: true
+          }
+        }
+      }
     }),
     prisma.entry.count({ where })
   ]);
@@ -370,7 +460,9 @@ export const getAllEntries = async ({
       orderStatus: entry.orderStatus,
       totalWeight: Number(entry.totalWeight),
       totalAmount: Number(entry.totalAmount),
-      createdAt: entry.createdAt
+      createdAt: entry.createdAt,
+      retailer: entry.retailer,
+      challan: entry.challan
     })),
     pagination: {
       total,
@@ -383,18 +475,18 @@ export const getAllEntries = async ({
 
 export const getEntryByReceiptNumber = async (
   receiptNumber: string,
-  retailerId: number
+  viewer: Viewer
 ) =>
   prisma.entry.findFirst({
-    where: { receiptNumber, retailerId },
+    where: { receiptNumber, ...visibleTo(viewer) },
     include: entryDetails
   });
 
 export const getEntryByChallanId = async (
   challanId: number,
-  retailerId: number
+  viewer: Viewer
 ) =>
   prisma.entry.findFirst({
-    where: { challanId, retailerId },
+    where: { challanId, ...visibleTo(viewer) },
     include: entryDetails
   });

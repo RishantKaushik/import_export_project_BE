@@ -6,7 +6,8 @@ import {
 
 import { z } from "zod";
 
-import { login } from "../services/auth.service";
+import { changePassword, login } from "../services/auth.service";
+import { passwordSchema } from "../validators/user.validator";
 
 import { prisma } from "../config/database";
 
@@ -126,5 +127,34 @@ export const meController = async (
 
     next(error);
 
+  }
+};
+
+const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1, "Enter your current password"),
+  newPassword: passwordSchema
+});
+
+export const changePasswordController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const { currentPassword, newPassword } =
+      changePasswordSchema.parse(req.body);
+
+    await changePassword(
+      req.user.id,
+      currentPassword,
+      newPassword
+    );
+
+    res.status(200).json({
+      success: true,
+      message: "Password changed successfully"
+    });
+  } catch (error) {
+    next(error);
   }
 };

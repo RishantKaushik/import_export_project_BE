@@ -4,73 +4,51 @@ import {
   NextFunction
 } from "express";
 
-import jwt from "jsonwebtoken";
+import { prisma } from "../config/database";
+import { AppError } from "../utils/app-error";
+import { verifyToken } from "../utils/jwt";
 
-import { UserRole } from "@prisma/client";
-
-interface JwtPayload {
-  userId: number;
-  role: UserRole;
-}
-
-export const authenticate = (
-  req: Request,
-  res: Response,
-  next: NextFunction
-): void => {
+const readUserId = (token: string): number => {
   try {
-    const authHeader =
-      req.headers.authorization;
+    return verifyToken(token).userId;
+  } catch {
+    throw new AppError(401, "Invalid or expired token");
+  }
+};
+
+export const authenticate = async (
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const authHeader = req.headers.authorization;
 
     if (!authHeader) {
-      res.status(401).json({
-        success: false,
-        message: "Authorization token required"
-      });
-
-      return;
+      throw new AppError(401, "Authorization token required");
     }
 
     if (!authHeader.startsWith("Bearer ")) {
-      res.status(401).json({
-        success: false,
-        message: "Invalid authorization format"
-      });
-
-      return;
+      throw new AppError(401, "Invalid authorization format");
     }
 
-    const token =
-      authHeader.substring(7);
+    const userId = readUserId(authHeader.substring(7));
 
-    const secret =
-      process.env.JWT_SECRET;
-
-    if (!secret) {
-      throw new Error(
-        "JWT_SECRET is not configured"
-      );
-    }
-
-    const payload =
-      jwt.verify(
-        token,
-        secret
-      ) as JwtPayload;
-
-    req.user = {
-      id: payload.userId,
-      role: payload.role
-    };
-
-    next();
-
-  } catch (error) {
-    res.status(401).json({
-      success: false,
-      message: "Invalid or expired token"
+    // The token stays valid for a day, so the account is checked on every
+    // request. Switching a user off or changing the role works at once.
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true, isActive: true }
     });
 
-    return;
+    if (!user || !user.isActive) {
+      throw new AppError(401, "Your account is no longer active");
+    }
+
+    req.user = { id: user.id, role: user.role };
+
+    next();
+  } catch (error) {
+    next(error);
   }
 };

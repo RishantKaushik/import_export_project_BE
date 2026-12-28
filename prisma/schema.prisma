@@ -28,7 +28,8 @@ retailerEmail         String?
 retailerLogoUrl       String?
 retailerQuote         String?
 retailerLegalTerm     String?
-  entries Entry[]
+  entries       Entry[]
+  voidedEntries Entry[] @relation("EntryVoidedBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -95,6 +96,12 @@ model Entry {
   totalAmount Decimal @db.Decimal(14, 2)
     status      String @default("ACTIVE")
   orderStatus String @default("PENDING")
+
+  voidedAt   DateTime?
+  voidReason String?
+  voidedById Int?
+
+  voidedBy User? @relation("EntryVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
 
   retailer User @relation(fields: [retailerId], references: [id], onDelete: Restrict)
 

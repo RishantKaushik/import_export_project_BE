@@ -20,19 +20,27 @@ const prisma = new PrismaClient({
 });
 
 async function main() {
-  const passwordHash = await bcrypt.hash(
-    "Admin@123",
-    12
-  );
+  const existingAdmin = await prisma.user.findUnique({
+    where: { username: "admin" }
+  });
 
-  const admin = await prisma.user.upsert({
-    where: {
-      username: "admin"
-    },
+  if (existingAdmin) {
+    console.log("Admin user already exists. Nothing was changed.");
+    return;
+  }
 
-    update: {},
+  const password = process.env.SEED_ADMIN_PASSWORD;
 
-    create: {
+  if (!password || password.length < 8) {
+    throw new Error(
+      "Set SEED_ADMIN_PASSWORD to a password of at least 8 characters"
+    );
+  }
+
+  const passwordHash = await bcrypt.hash(password, 12);
+
+  const admin = await prisma.user.create({
+    data: {
       name: "System Administrator",
       username: "admin",
       passwordHash,

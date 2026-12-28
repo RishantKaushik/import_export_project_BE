@@ -7,6 +7,8 @@ import {
   createEntry,
   updateEntry,
   getAllEntries,
+  voidEntry,
+  ENTRY_STATUSES,
   getEntryByReceiptNumber,
   getEntryByChallanId
 } from "../services/entry.service";
@@ -160,6 +162,21 @@ const updateEntrySchema = z.object({
 });
 
 
+const voidEntrySchema = z.object({
+  reason: z
+    .string({ error: "Enter a reason" })
+    .trim()
+    .min(1, "Enter a reason")
+    .max(300)
+});
+
+const listQuerySchema = z.object({
+  page: z.coerce.number().int().positive().max(1_000_000).default(1),
+  limit: z.coerce.number().int().positive().default(20),
+  search: z.string().trim().max(100).optional(),
+  status: z.enum(ENTRY_STATUSES).optional()
+});
+
 /*
  * ============================================================
  * CREATE ENTRY
@@ -272,6 +289,27 @@ export const updateEntryController = async (
     next(error);
   }
 };
+export const voidEntryController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const entryId = parseId(req.params.id, "entry ID");
+    const { reason } = voidEntrySchema.parse(req.body);
+
+    const entry = await voidEntry(entryId, req.user, reason);
+
+    res.status(200).json({
+      success: true,
+      message: "Receipt voided successfully",
+      data: entry
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getAllEntriesController = async (
   req: Request,
   res: Response,
@@ -280,27 +318,17 @@ export const getAllEntriesController = async (
 
   try {
 
-    const page =
-      Number(req.query.page) || 1;
+    const { page, limit, search, status } =
+      listQuerySchema.parse(req.query);
 
-    const limit =
-      Number(req.query.limit) || 20;
-
-    if (page <= 0 || limit <= 0) {
-      res.status(400).json({
-        success: false,
-        message: "Page and limit must be greater than 0"
-      });
-      return;
-    }
-
-    const result =
-      await getAllEntries({
-        userId: req.user.id,
-        role: req.user.role,
-        page,
-        limit: Math.min(limit, 100)
-      });
+    const result = await getAllEntries({
+      userId: req.user.id,
+      role: req.user.role,
+      page,
+      limit: Math.min(limit, 100),
+      search,
+      status
+    });
 
     res.status(200).json({
       success: true,
@@ -352,11 +380,6 @@ export const getEntryByReceiptNumberController = async (
       return;
     }
 
-    // --------------------------------------------------
-    // 3. Get retailer ID
-    // --------------------------------------------------
-
-    const retailerId = req.user.id;
 
     // --------------------------------------------------
     // 4. Fetch receipt
@@ -365,7 +388,7 @@ export const getEntryByReceiptNumberController = async (
     const entry =
       await getEntryByReceiptNumber(
         receiptNo,
-        retailerId
+        req.user
       );
 
     if (!entry) {
@@ -418,11 +441,6 @@ export const getEntryByChallanIdController = async (
 
     const challanId = parseId(req.params.challanId, "challan ID");
 
-    // --------------------------------------------------
-    // 3. Get retailer ID
-    // --------------------------------------------------
-
-    const retailerId = req.user.id;
 
     // --------------------------------------------------
     // 4. Fetch entry by challan
@@ -431,7 +449,7 @@ export const getEntryByChallanIdController = async (
     const entry =
       await getEntryByChallanId(
         challanId,
-        retailerId
+        req.user
       );
 
     if (!entry) {

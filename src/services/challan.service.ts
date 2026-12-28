@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/database";
+import { AppError } from "../utils/app-error";
 
 export interface CreateChallanInput {
   entryId: number;
@@ -43,21 +44,12 @@ export const createChallan = async (
       },
 
       include: {
-        items: {
-          include: {
-            product: {
-              select: {
-                id: true,
-                name: true
-              }
-            }
-          }
-        }
+        items: true
       }
     });
 
     if (!entry) {
-      throw new Error("Entry not found");
+      throw new AppError(404, "Entry not found");
     }
 
     // --------------------------------------------------
@@ -65,8 +57,16 @@ export const createChallan = async (
     // --------------------------------------------------
 
     if (entry.retailerId !== retailerId) {
-      throw new Error(
+      throw new AppError(
+        403,
         "You are not allowed to create a challan for this entry"
+      );
+    }
+
+    if (entry.status === "VOID") {
+      throw new AppError(
+        409,
+        "A void receipt cannot get a challan"
       );
     }
 
@@ -75,7 +75,8 @@ export const createChallan = async (
     // --------------------------------------------------
 
     if (entry.challanId) {
-      throw new Error(
+      throw new AppError(
+        409,
         `Challan ${entry.challanId} is already assigned to this receipt`
       );
     }
@@ -85,7 +86,8 @@ export const createChallan = async (
     // --------------------------------------------------
 
     if (!entry.items.length) {
-      throw new Error(
+      throw new AppError(
+        400,
         "Cannot create challan because entry has no products"
       );
     }
@@ -115,7 +117,6 @@ export const createChallan = async (
           create: entry.items.map((item) => ({
             productId: item.productId,
 
-            productName: item.product.name,
 
             weightKg: item.weightKg
           }))
@@ -128,21 +129,7 @@ export const createChallan = async (
     });
 
     // --------------------------------------------------
-    // 6. Link challan to Entry
-    // --------------------------------------------------
-
-    await tx.entry.update({
-      where: {
-        id: entry.id
-      },
-
-      data: {
-        challanId: challan.id
-      }
-    });
-
-    // --------------------------------------------------
-    // 7. Return complete challan
+    // 6. Return complete challan
     // --------------------------------------------------
 
     return tx.challan.findUnique({
@@ -162,7 +149,9 @@ export const createChallan = async (
           select: {
             id: true,
             productId: true,
-            productName: true,
+            product: {
+              select: { id: true, name: true, code: true }
+            },
             weightKg: true
           }
         }
@@ -191,7 +180,7 @@ export const updateChallan = async (
     });
 
     if (!existingChallan) {
-      throw new Error("Challan not found");
+      throw new AppError(404, "Challan not found");
     }
 
     // --------------------------------------------------
@@ -199,11 +188,18 @@ export const updateChallan = async (
     // --------------------------------------------------
 
     if (
-      existingChallan.entry &&
-      existingChallan.entry.retailerId !== retailerId
+      existingChallan.entry?.retailerId !== retailerId
     ) {
-      throw new Error(
+      throw new AppError(
+        403,
         "You are not allowed to update this challan"
+      );
+    }
+
+    if (existingChallan.entry.status === "VOID") {
+      throw new AppError(
+        409,
+        "The challan of a void receipt cannot be changed"
       );
     }
 
@@ -248,7 +244,8 @@ export const updateChallan = async (
 
     if (data.items !== undefined) {
       if (data.items.length === 0) {
-        throw new Error(
+        throw new AppError(
+          400,
           "At least one challan item is required"
         );
       }
@@ -278,7 +275,8 @@ export const updateChallan = async (
 
       for (const item of data.items) {
         if (!productIdSet.has(item.productId)) {
-          throw new Error(
+          throw new AppError(
+            400,
             `Product ${item.productId} not found or inactive`
           );
         }

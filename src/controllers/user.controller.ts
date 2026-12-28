@@ -167,7 +167,8 @@ export const updateUserStatusController =
       const user =
         await updateUserStatus(
           id,
-          data.isActive
+          data.isActive,
+          req.user.id
         );
 
       return res.status(200).json({
