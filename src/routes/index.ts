@@ -6,6 +6,13 @@ import rateRoutes from "./rate.routes";
 import entryRoutes from "./entry.routes";
 import challanRoutes from "./challan.routes";
 import profileRoutes from "./profile.routes";
+import { authenticate } from "../middleware/auth.middleware";
+import { customerRoutes, invoiceRoutes } from "./billing.routes";
+import {
+  driverRoutes,
+  tripRoutes,
+  vehicleRoutes
+} from "./transport.routes";
 
 export const router = Router();
 
@@ -38,4 +45,10 @@ router.use(
 );
 router.use("/profile", profileRoutes);
 router.use("/challans", challanRoutes);
+
+router.use("/vehicles", authenticate, vehicleRoutes);
+router.use("/drivers", authenticate, driverRoutes);
+router.use("/trips", authenticate, tripRoutes);
+router.use("/customers", authenticate, customerRoutes);
+router.use("/invoices", authenticate, invoiceRoutes);
 

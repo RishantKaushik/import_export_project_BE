@@ -16,6 +16,7 @@ import {
 import { z } from "zod";
 
 import { idSchema, parseId, weightSchema } from "../utils/validation";
+import { queryFlag } from "../utils/list";
 
 
 
@@ -32,6 +33,8 @@ import { idSchema, parseId, weightSchema } from "../utils/validation";
  * Create Entry Schema
  * ============================================================
  */
+
+const paymentTypeSchema = z.enum(["PAID", "TO_PAY"]).optional();
 
 const entryItemSchema = z.object({
   productId: idSchema,
@@ -95,8 +98,9 @@ const createEntrySchema = z.object({
     .string()
     .trim()
     .min(1, "Truck number is required")
-    .max(30)
-});
+    .max(30),
+
+  paymentType: paymentTypeSchema});
 
 const updateEntrySchema = z.object({
 
@@ -158,7 +162,9 @@ const updateEntrySchema = z.object({
     .trim()
     .min(1)
     .max(30)
-    .optional()
+    .optional(),
+
+  paymentType: paymentTypeSchema
 });
 
 
@@ -174,7 +180,10 @@ const listQuerySchema = z.object({
   page: z.coerce.number().int().positive().max(1_000_000).default(1),
   limit: z.coerce.number().int().positive().default(20),
   search: z.string().trim().max(100).optional(),
-  status: z.enum(ENTRY_STATUSES).optional()
+  status: z.enum(ENTRY_STATUSES).optional(),
+  unassigned: queryFlag,
+  uninvoiced: queryFlag,
+  payer: z.string().trim().max(150).optional()
 });
 
 /*
@@ -318,16 +327,14 @@ export const getAllEntriesController = async (
 
   try {
 
-    const { page, limit, search, status } =
+    const { limit, ...query } =
       listQuerySchema.parse(req.query);
 
     const result = await getAllEntries({
       userId: req.user.id,
       role: req.user.role,
-      page,
-      limit: Math.min(limit, 100),
-      search,
-      status
+      ...query,
+      limit: Math.min(limit, 100)
     });
 
     res.status(200).json({

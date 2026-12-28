@@ -59,3 +59,29 @@ export const optionalText = <T extends z.ZodType>(schema: T) =>
         : value,
     schema.nullable().optional()
   );
+
+/** Amounts are stored with 2 decimals. */
+export const moneySchema = z
+  .number()
+  .min(0.01, "Amount must be at least 0.01")
+  .max(999999999999)
+  .refine(
+    hasMaxDecimals(2),
+    "Amount can have at most 2 decimal places"
+  );
+
+/** A calendar date such as 2026-12-28, without a time. */
+export const dateSchema = z.iso
+  .date("Enter a valid date")
+  .transform((value) => new Date(value));
+
+export const gstNoSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(
+    /^\d{2}[A-Z0-9]{13}$/,
+    "GST number must have 15 characters and start with the state code"
+  );
+
+export const mobileSchema = z.string().trim().max(20);

@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
 
-import { Prisma, UserRole } from "@prisma/client";
+import { Prisma, type PaymentType, type UserRole } from "@prisma/client";
 
 import { prisma } from "../config/database";
 import { AppError } from "../utils/app-error";
+import { visibleTo, type Viewer } from "../utils/scope";
 
 type Tx = Prisma.TransactionClient;
 
@@ -26,6 +27,8 @@ interface CreateEntryInput {
 
   eWayBillNo?: string | null;
   truckNo: string;
+
+  paymentType?: PaymentType;
 }
 
 /** If items is provided, it is the new complete item list. */
@@ -38,19 +41,16 @@ interface GetEntriesInput {
   limit?: number;
   search?: string;
   status?: EntryStatus;
+  /** Active receipts that are not on a trip. */
+  unassigned?: boolean;
+  /** Active receipts that are not on an invoice. */
+  uninvoiced?: boolean;
+  /** Name of whoever pays the freight. */
+  payer?: string;
 }
 
 export const ENTRY_STATUSES = ["ACTIVE", "VOID"] as const;
 export type EntryStatus = (typeof ENTRY_STATUSES)[number];
-
-export interface Viewer {
-  id: number;
-  role: UserRole;
-}
-
-/** Admins see every receipt, retailers only their own. */
-const visibleTo = (viewer: Viewer): Prisma.EntryWhereInput =>
-  viewer.role === "ADMIN" ? {} : { retailerId: viewer.id };
 
 /** Largest total a Decimal(14, 2) column can hold. */
 const MAX_TOTAL_AMOUNT = new Prisma.Decimal("999999999999.99");
@@ -62,6 +62,8 @@ const productSummary = {
 } as const;
 
 const entryDetails = {
+  trip: { select: { id: true, tripNo: true, status: true } },
+  invoice: { select: { id: true, invoiceNo: true } },
   retailer: {
     select: { id: true, name: true, username: true }
   },
@@ -234,6 +236,7 @@ export const createEntry = async (
         toLocation: data.toLocation,
         eWayBillNo: data.eWayBillNo ?? null,
         truckNo: data.truckNo,
+        paymentType: data.paymentType,
         totalWeight,
         totalAmount,
         items: { create: pricedItems }
@@ -279,6 +282,14 @@ export const updateEntry = async (
 
     if (existing.status === "VOID") {
       throw new AppError(409, "A void receipt cannot be changed");
+    }
+
+    // The invoice shows what was agreed, so the receipt is frozen with it.
+    if (existing.invoiceId) {
+      throw new AppError(
+        409,
+        "This receipt is on an invoice. Cancel the invoice to change it."
+      );
     }
 
     const { items, ...details } = data;
@@ -358,42 +369,54 @@ export const updateEntry = async (
  * Cancels a receipt. It stays in the records, marked as void, so that its
  * number and amounts can still be accounted for.
  */
-export const voidEntry = async (
+export const voidEntry = (
   entryId: number,
   viewer: Viewer,
   reason: string
-) => {
-  // The status check is part of the update, so that a receipt can only be
-  // voided once.
-  const { count } = await prisma.entry.updateMany({
-    where: {
-      id: entryId,
-      status: { not: "VOID" },
-      ...visibleTo(viewer)
-    },
-    data: {
-      status: "VOID",
-      voidReason: reason,
-      voidedAt: new Date(),
-      voidedById: viewer.id
+) =>
+  prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Entry" WHERE "id" = ${entryId} FOR UPDATE`;
+
+    const entry = await tx.entry.findFirst({
+      where: { id: entryId, ...visibleTo(viewer) },
+      include: { trip: true, invoice: true }
+    });
+
+    if (!entry) {
+      throw new AppError(404, "Receipt not found");
     }
+
+    if (entry.status === "VOID") {
+      throw new AppError(409, "This receipt is already void");
+    }
+
+    if (entry.invoice) {
+      throw new AppError(
+        409,
+        `Cancel invoice ${entry.invoice.invoiceNo} before voiding this receipt`
+      );
+    }
+
+    if (entry.trip?.status === "DISPATCHED") {
+      throw new AppError(
+        409,
+        `This receipt is on the road with trip ${entry.trip.tripNo}`
+      );
+    }
+
+    return tx.entry.update({
+      where: { id: entryId },
+      data: {
+        status: "VOID",
+        voidReason: reason,
+        voidedAt: new Date(),
+        voidedById: viewer.id,
+        // A trip that has not left yet goes without it.
+        ...(entry.trip?.status === "PLANNED" ? { tripId: null } : {})
+      },
+      include: entryDetails
+    });
   });
-
-  const entry = await prisma.entry.findFirst({
-    where: { id: entryId, ...visibleTo(viewer) },
-    include: entryDetails
-  });
-
-  if (!entry) {
-    throw new AppError(404, "Receipt not found");
-  }
-
-  if (count === 0) {
-    throw new AppError(409, "This receipt is already void");
-  }
-
-  return entry;
-};
 
 export const getAllEntries = async ({
   userId,
@@ -401,15 +424,32 @@ export const getAllEntries = async ({
   page = 1,
   limit = 20,
   search,
-  status
+  status,
+  unassigned,
+  uninvoiced,
+  payer
 }: GetEntriesInput) => {
   const contains = search
     ? ({ contains: search, mode: "insensitive" } as const)
     : undefined;
 
+  const isPayer = { equals: payer, mode: "insensitive" } as const;
+
   const where: Prisma.EntryWhereInput = {
     ...visibleTo({ id: userId, role }),
     ...(status ? { status } : {}),
+    ...(unassigned ? { tripId: null, status: "ACTIVE" } : {}),
+    ...(uninvoiced ? { invoiceId: null, status: "ACTIVE" } : {}),
+    ...(payer
+      ? {
+          AND: {
+            OR: [
+              { paymentType: "PAID", consignorName: isPayer },
+              { paymentType: "TO_PAY", consigneeName: isPayer }
+            ]
+          }
+        }
+      : {}),
     ...(contains
       ? {
           OR: [
@@ -461,6 +501,9 @@ export const getAllEntries = async ({
       totalWeight: Number(entry.totalWeight),
       totalAmount: Number(entry.totalAmount),
       createdAt: entry.createdAt,
+      paymentType: entry.paymentType,
+      tripId: entry.tripId,
+      invoiceId: entry.invoiceId,
       retailer: entry.retailer,
       challan: entry.challan
     })),
