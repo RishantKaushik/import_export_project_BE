@@ -13,6 +13,8 @@ import {
 
 import { z } from "zod";
 
+import { idSchema, parseId, weightSchema } from "../utils/validation";
+
 
 
 /*
@@ -30,27 +32,18 @@ import { z } from "zod";
  */
 
 const entryItemSchema = z.object({
-  productId: z.number().int().positive(),
+  productId: idSchema,
 
-  weightKg: z
-    .number()
-    .positive()
-    .max(999999)
+  weightKg: weightSchema
 });
 
 const createEntrySchema = z.object({
   items: z
     .array(
       z.object({
-        productId: z
-          .number()
-          .int()
-          .positive(),
+        productId: idSchema,
 
-        weightKg: z
-          .number()
-          .positive()
-          .max(999999)
+        weightKg: weightSchema
       })
     )
     .min(1, "At least one product item is required"),
@@ -109,13 +102,6 @@ const updateEntrySchema = z.object({
     .array(entryItemSchema)
     .min(1, "At least one product is required")
     .optional(),
-challanNo: z
-  .string()
-  .trim()
-  .min(1)
-  .max(50)
-  .optional(),
-
   consignorName: z
     .string()
     .trim()
@@ -250,21 +236,7 @@ export const updateEntryController = async (
      * Validate Entry ID.
      */
 
-    const entryId =
-      Number(req.params.id);
-
-    if (
-      !Number.isInteger(entryId) ||
-      entryId <= 0
-    ) {
-
-      res.status(400).json({
-        success: false,
-        message: "Invalid entry ID"
-      });
-
-      return;
-    }
+    const entryId = parseId(req.params.id, "entry ID");
 
 
     /*
@@ -444,21 +416,7 @@ export const getEntryByChallanIdController = async (
     // 2. Get challan ID
     // --------------------------------------------------
 
-    const challanId = Number(
-      req.params.challanId
-    );
-
-    if (
-      !Number.isInteger(challanId) ||
-      challanId <= 0
-    ) {
-      res.status(400).json({
-        success: false,
-        message: "Invalid challan ID"
-      });
-
-      return;
-    }
+    const challanId = parseId(req.params.challanId, "challan ID");
 
     // --------------------------------------------------
     // 3. Get retailer ID

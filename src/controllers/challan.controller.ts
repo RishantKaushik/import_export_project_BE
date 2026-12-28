@@ -5,6 +5,8 @@ import {
 } from "express";
 
 import { z } from "zod";
+
+import { idSchema, parseId, weightSchema } from "../utils/validation";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/database";
 import {
@@ -13,10 +15,7 @@ import {
 } from "../services/challan.service";
 
 const createChallanSchema = z.object({
-  entryId: z
-    .number()
-    .int()
-    .positive(),
+  entryId: idSchema,
 
   truckNo: z
     .string()
@@ -242,15 +241,9 @@ export const updateChallanSchema = z.object({
   items: z
     .array(
       z.object({
-        productId: z
-          .number()
-          .int()
-          .positive(),
+        productId: idSchema,
 
-        weightKg: z
-          .number()
-          .positive()
-          .max(999999)
+        weightKg: weightSchema
       })
     )
     .min(1)
@@ -280,19 +273,7 @@ export const updateChallanController = async (
     // 2. Get challan ID from URL
     // --------------------------------------------------
 
-    const challanId = Number(req.params.id);
-
-    if (
-      !Number.isInteger(challanId) ||
-      challanId <= 0
-    ) {
-      res.status(400).json({
-        success: false,
-        message: "Invalid challan ID"
-      });
-
-      return;
-    }
+    const challanId = parseId(req.params.id, "challan ID");
 
     // --------------------------------------------------
     // 3. Get retailer/user ID

@@ -1,3 +1,4 @@
+import { AppError } from "../utils/app-error";
 import { prisma } from "../config/database";
 
 interface CreateRateInput {
@@ -16,11 +17,15 @@ export const createRate = async (
     });
 
   if (!product) {
-    throw new Error("Product not found");
+    throw new AppError(
+      404,
+      "Product not found"
+    );
   }
 
   if (!product.isActive) {
-    throw new Error(
+    throw new AppError(
+      400,
       "Cannot create rate for inactive product"
     );
   }

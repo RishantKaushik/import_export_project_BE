@@ -1,3 +1,4 @@
+import { AppError } from "../utils/app-error";
 import { prisma } from "../config/database";
 import { comparePassword } from "../utils/password";
 import { generateToken } from "../utils/jwt";
@@ -13,11 +14,17 @@ export const login = async (
   });
 
   if (!user) {
-    throw new Error("Invalid username or password");
+    throw new AppError(
+      401,
+      "Invalid username or password"
+    );
   }
 
   if (!user.isActive) {
-    throw new Error("User account is disabled");
+    throw new AppError(
+      401,
+      "User account is disabled"
+    );
   }
 
   const validPassword = await comparePassword(
@@ -26,7 +33,10 @@ export const login = async (
   );
 
   if (!validPassword) {
-    throw new Error("Invalid username or password");
+    throw new AppError(
+      401,
+      "Invalid username or password"
+    );
   }
 
   const accessToken = generateToken({

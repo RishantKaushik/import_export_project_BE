@@ -6,6 +6,8 @@ import {
 
 import { z } from "zod";
 
+import { idSchema, parseId, rateSchema } from "../utils/validation";
+
 import {
   createRate,
   getRates,
@@ -13,12 +15,8 @@ import {
 } from "../services/rate.service";
 
 const createRateSchema = z.object({
-  productId: z.number().int().positive(),
-
-  ratePerKg: z
-    .number()
-    .positive()
-    .max(999999999)
+  productId: idSchema,
+  ratePerKg: rateSchema
 });
 
 export const createRateController =
@@ -52,19 +50,8 @@ export const getRatesController =
   ) => {
     try {
       const productId = req.query.productId
-        ? Number(req.query.productId)
+        ? parseId(req.query.productId, "productId")
         : undefined;
-
-      if (
-        productId !== undefined &&
-        (!Number.isInteger(productId) ||
-          productId <= 0)
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid productId"
-        });
-      }
 
       const rates =
         await getRates(productId);
@@ -85,18 +72,7 @@ export const getActiveRateController =
     next: NextFunction
   ) => {
     try {
-      const productId =
-        Number(req.params.productId);
-
-      if (
-        !Number.isInteger(productId) ||
-        productId <= 0
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid product ID"
-        });
-      }
+      const productId = parseId(req.params.productId, "product ID");
 
       const rate =
         await getActiveRate(productId);

@@ -1,3 +1,6 @@
+import { randomUUID } from "node:crypto";
+
+import { AppError } from "../utils/app-error";
 import { prisma } from "../config/database";
 
 interface CreateProductInput {
@@ -25,7 +28,9 @@ export const createProduct = async (
       await tx.product.create({
         data: {
           name: data.name,
-          code: "TEMP",
+          // Placeholder until the id is known. It has to be unique,
+          // because two products can be created at the same time.
+          code: `TEMP-${randomUUID()}`,
           isActive: true
         }
       });
@@ -214,7 +219,8 @@ export const updateProduct = async (
 
   if (!product) {
 
-    throw new Error(
+    throw new AppError(
+      404,
       "Product not found"
     );
 
@@ -238,9 +244,10 @@ export const updateProduct = async (
 
     if (existing) {
 
-      throw new Error(
-        "Product code already exists"
-      );
+      throw new AppError(
+      409,
+      "Product code already exists"
+    );
 
     }
 
@@ -281,7 +288,8 @@ export const updateProductStatus = async (
 
   if (!product) {
 
-    throw new Error(
+    throw new AppError(
+      404,
       "Product not found"
     );
 
