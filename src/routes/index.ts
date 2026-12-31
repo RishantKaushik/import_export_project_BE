@@ -6,6 +6,7 @@ import rateRoutes from "./rate.routes";
 import entryRoutes from "./entry.routes";
 import challanRoutes from "./challan.routes";
 import profileRoutes from "./profile.routes";
+import { getDashboardSummary } from "../controllers/dashboard.controller";
 import { authenticate } from "../middleware/auth.middleware";
 import { customerRoutes, invoiceRoutes } from "./billing.routes";
 import {
@@ -46,6 +47,7 @@ router.use(
 router.use("/profile", profileRoutes);
 router.use("/challans", challanRoutes);
 
+router.get("/dashboard", authenticate, getDashboardSummary);
 router.use("/vehicles", authenticate, vehicleRoutes);
 router.use("/drivers", authenticate, driverRoutes);
 router.use("/trips", authenticate, tripRoutes);
