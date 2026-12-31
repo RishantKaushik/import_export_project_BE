@@ -1,7 +1,9 @@
+import { AppError } from "../utils/app-error";
 import { prisma } from "../config/database";
 import { hashPassword } from "../utils/password";
 import { UserRole } from "@prisma/client";
 import { Prisma } from "@prisma/client";
+import { usernameSchema } from "../validators/user.validator";
 
 interface CreateUserInput {
   name: string;
@@ -10,16 +12,16 @@ interface CreateUserInput {
 
   role?: UserRole;
 
-  retailerGstNo?: string;
-  retailerShopName?: string;
-  retailerLogoSlogan?: string;
-  retailerOfficeAddress?: string;
-  retailerMobileNo?: string;
-  alternateNo?: string;
-  retailerEmail?: string;
-  retailerLogoUrl?: string;
-  retailerQuote?: string;
-  retailerLegalTerm?: string;
+  retailerGstNo?: string | null;
+  retailerShopName?: string | null;
+  retailerLogoSlogan?: string | null;
+  retailerOfficeAddress?: string | null;
+  retailerMobileNo?: string | null;
+  alternateNo?: string | null;
+  retailerEmail?: string | null;
+  retailerLogoUrl?: string | null;
+  retailerQuote?: string | null;
+  retailerLegalTerm?: string | null;
 }
 interface UpdateUserInput {
 
@@ -27,16 +29,16 @@ interface UpdateUserInput {
   username?: string;
   password?: string;
 
-  retailerGstNo?: string;
-  retailerShopName?: string;
-  retailerLogoSlogan?: string;
-  retailerOfficeAddress?: string;
-  retailerMobileNo?: string;
-  alternateNo?: string;
-  retailerEmail?: string;
-  retailerLogoUrl?: string;
-  retailerQuote?: string;
-  retailerLegalTerm?: string;
+  retailerGstNo?: string | null;
+  retailerShopName?: string | null;
+  retailerLogoSlogan?: string | null;
+  retailerOfficeAddress?: string | null;
+  retailerMobileNo?: string | null;
+  alternateNo?: string | null;
+  retailerEmail?: string | null;
+  retailerLogoUrl?: string | null;
+  retailerQuote?: string | null;
+  retailerLegalTerm?: string | null;
 }
 
 export const createUser = async (
@@ -49,7 +51,10 @@ export const createUser = async (
   });
 
   if (existingUser) {
-    throw new Error("Username already exists");
+    throw new AppError(
+      409,
+      "Username already exists"
+    );
   }
 
   const passwordHash = await hashPassword(data.password);
@@ -174,13 +179,18 @@ export const updateUser = async (
   });
 
   if (!user) {
-    throw new Error("User not found");
+    throw new AppError(
+      404,
+      "User not found"
+    );
   }
 
   if (
     data.username &&
     data.username !== user.username
   ) {
+    usernameSchema.parse(data.username);
+
     const existingUser =
       await prisma.user.findUnique({
         where: {
@@ -189,68 +199,19 @@ export const updateUser = async (
       });
 
     if (existingUser) {
-      throw new Error("Username already exists");
+      throw new AppError(
+      409,
+      "Username already exists"
+    );
     }
   }
 
-  const updateData: Prisma.UserUpdateInput = {};
+  const { password, ...details } = data;
+  const updateData: Prisma.UserUpdateInput = { ...details };
 
-  if (data.name !== undefined) {
-  updateData.name = data.name;
-}
-
-if (data.username !== undefined) {
-  updateData.username = data.username;
-}
-
-
-if (data.retailerGstNo !== undefined) {
-  updateData.retailerGstNo = data.retailerGstNo;
-}
-
-if (data.retailerShopName !== undefined) {
-  updateData.retailerShopName = data.retailerShopName;
-}
-
-if (data.retailerLogoSlogan !== undefined) {
-  updateData.retailerLogoSlogan =
-    data.retailerLogoSlogan;
-}
-
-if (data.retailerOfficeAddress !== undefined) {
-  updateData.retailerOfficeAddress =
-    data.retailerOfficeAddress;
-}
-
-if (data.retailerMobileNo !== undefined) {
-  updateData.retailerMobileNo =
-    data.retailerMobileNo;
-}
-
-if (data.alternateNo !== undefined) {
-  updateData.alternateNo =
-    data.alternateNo;
-}
-
-if (data.retailerEmail !== undefined) {
-  updateData.retailerEmail =
-    data.retailerEmail;
-}
-
-if (data.retailerLogoUrl !== undefined) {
-  updateData.retailerLogoUrl =
-    data.retailerLogoUrl;
-}
-
-if (data.retailerQuote !== undefined) {
-  updateData.retailerQuote =
-    data.retailerQuote;
-}
-
-if (data.retailerLegalTerm !== undefined) {
-  updateData.retailerLegalTerm =
-    data.retailerLegalTerm;
-}
+  if (password !== undefined) {
+    updateData.passwordHash = await hashPassword(password);
+  }
 
   return prisma.user.update({
     where: {
@@ -273,14 +234,25 @@ if (data.retailerLegalTerm !== undefined) {
 
 export const updateUserStatus = async (
   id: number,
-  isActive: boolean
+  isActive: boolean,
+  currentUserId: number
 ) => {
+  if (id === currentUserId && !isActive) {
+    throw new AppError(
+      400,
+      "You cannot deactivate your own account"
+    );
+  }
+
   const user = await prisma.user.findUnique({
     where: { id }
   });
 
   if (!user) {
-    throw new Error("User not found");
+    throw new AppError(
+      404,
+      "User not found"
+    );
   }
 
   return prisma.user.update({

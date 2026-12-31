@@ -1,5 +1,6 @@
+import { AppError } from "../utils/app-error";
 import { prisma } from "../config/database";
-import { comparePassword } from "../utils/password";
+import { comparePassword, hashPassword } from "../utils/password";
 import { generateToken } from "../utils/jwt";
 
 export const login = async (
@@ -13,11 +14,10 @@ export const login = async (
   });
 
   if (!user) {
-    throw new Error("Invalid username or password");
-  }
-
-  if (!user.isActive) {
-    throw new Error("User account is disabled");
+    throw new AppError(
+      401,
+      "Invalid username or password"
+    );
   }
 
   const validPassword = await comparePassword(
@@ -26,7 +26,16 @@ export const login = async (
   );
 
   if (!validPassword) {
-    throw new Error("Invalid username or password");
+    throw new AppError(
+      401,
+      "Invalid username or password"
+    );
+  }
+
+  // Checked after the password, so that a stranger cannot find out which
+  // accounts exist.
+  if (!user.isActive) {
+    throw new AppError(401, "User account is disabled");
   }
 
   const accessToken = generateToken({
@@ -44,4 +53,31 @@ export const login = async (
       role: user.role
     }
   };
+};
+
+export const changePassword = async (
+  userId: number,
+  currentPassword: string,
+  newPassword: string
+): Promise<void> => {
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: userId }
+  });
+
+  // 400, not 401: the session is fine, only the typed password is wrong.
+  if (!(await comparePassword(currentPassword, user.passwordHash))) {
+    throw new AppError(400, "The current password is not correct");
+  }
+
+  if (currentPassword === newPassword) {
+    throw new AppError(
+      400,
+      "The new password must be different from the current one"
+    );
+  }
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { passwordHash: await hashPassword(newPassword) }
+  });
 };

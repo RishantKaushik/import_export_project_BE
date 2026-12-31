@@ -5,6 +5,8 @@ import {
 } from "express";
 
 import { z } from "zod";
+
+import { parseId, rateSchema } from "../utils/validation";
 import {
   updateProductStatusSchema,
 } from "../validators/product.validator";
@@ -25,10 +27,7 @@ const createProductSchema = z.object({
     .min(2)
     .max(100),
 
-  ratePerKg: z
-    .number()
-    .positive()
-    .max(999999999)
+  ratePerKg: rateSchema
 });
 
 const updateProductSchema = z.object({
@@ -104,14 +103,7 @@ export const getProductController =
     next: NextFunction
   ) => {
     try {
-      const id = Number(req.params.id);
-
-      if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid product ID"
-        });
-      }
+      const id = parseId(req.params.id, "product ID");
 
       const product =
         await getProductById(id);
@@ -139,14 +131,7 @@ export const updateProductController =
     next: NextFunction
   ) => {
     try {
-      const id = Number(req.params.id);
-
-      if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid product ID"
-        });
-      }
+      const id = parseId(req.params.id, "product ID");
 
       const data =
         updateProductSchema.parse(req.body);
@@ -171,14 +156,7 @@ export const updateProductStatusController =
     next: NextFunction
   ) => {
     try {
-      const id = Number(req.params.id);
-
-      if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid product ID"
-        });
-      }
+      const id = parseId(req.params.id, "product ID");
 
       const data =
         statusSchema.parse(req.body);

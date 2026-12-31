@@ -5,18 +5,15 @@ import {
 } from "express";
 
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
-import { prisma } from "../config/database";
+
+import { idSchema, parseId, weightSchema } from "../utils/validation";
 import {
   createChallan,
   updateChallan
 } from "../services/challan.service";
 
 const createChallanSchema = z.object({
-  entryId: z
-    .number()
-    .int()
-    .positive(),
+  entryId: idSchema,
 
   truckNo: z
     .string()
@@ -47,53 +44,6 @@ const createChallanSchema = z.object({
     .date()
     .optional()
 });
-
-// const updateChallanSchema = z.object({
-//   truckNo: z
-//     .string()
-//     .trim()
-//     .min(1)
-//     .max(30)
-//     .optional(),
-
-//   driverName: z
-//     .string()
-//     .trim()
-//     .min(1)
-//     .max(150)
-//     .optional(),
-
-//   fromLocation: z
-//     .string()
-//     .trim()
-//     .min(1)
-//     .max(150)
-//     .optional(),
-
-//   toLocation: z
-//     .string()
-//     .trim()
-//     .min(1)
-//     .max(150)
-//     .optional(),
-
-//   items: z
-//     .array(
-//       z.object({
-//         productId: z
-//           .number()
-//           .int()
-//           .positive(),
-
-//         weightKg: z
-//           .number()
-//           .positive()
-//           .max(999999)
-//       })
-//     )
-//     .min(1)
-//     .optional()
-// });
 
 export const createChallanController = async (
   req: Request,
@@ -132,84 +82,6 @@ export const createChallanController = async (
   }
 };
 
-
-
-// export const updateChallanController = async (
-//   req: Request,
-//   res: Response,
-//   next: NextFunction
-// ): Promise<void> => {
-//   try {
-//     // --------------------------------------------------
-//     // 1. Validate authenticated user
-//     // --------------------------------------------------
-
-//     if (!req.user) {
-//       res.status(401).json({
-//         success: false,
-//         message: "Unauthorized"
-//       });
-
-//       return;
-//     }
-
-//     // --------------------------------------------------
-//     // 2. Get challan ID from URL
-//     // --------------------------------------------------
-
-//     const challanId = Number(
-//       req.params.id
-//     );
-
-//     if (
-//       !Number.isInteger(challanId) ||
-//       challanId <= 0
-//     ) {
-//       res.status(400).json({
-//         success: false,
-//         message: "Invalid challan ID"
-//       });
-
-//       return;
-//     }
-
-//     // --------------------------------------------------
-//     // 3. Get retailer/user ID
-//     // --------------------------------------------------
-
-//     const retailerId = req.user.id;
-
-//     // --------------------------------------------------
-//     // 4. Get request body
-//     // --------------------------------------------------
-
-//     const data = req.body;
-
-//     // --------------------------------------------------
-//     // 5. Update challan
-//     // --------------------------------------------------
-
-//     const updatedChallan =
-//       await updateChallan(
-//         challanId,
-//         retailerId,
-//         data
-//       );
-
-//     // --------------------------------------------------
-//     // 6. Response
-//     // --------------------------------------------------
-
-//     res.status(200).json({
-//       success: true,
-//       message: "Challan updated successfully",
-//       data: updatedChallan
-//     });
-
-//   } catch (error) {
-//     next(error);
-//   }
-// };
 export const updateChallanSchema = z.object({
   truckNo: z
     .string()
@@ -242,15 +114,9 @@ export const updateChallanSchema = z.object({
   items: z
     .array(
       z.object({
-        productId: z
-          .number()
-          .int()
-          .positive(),
+        productId: idSchema,
 
-        weightKg: z
-          .number()
-          .positive()
-          .max(999999)
+        weightKg: weightSchema
       })
     )
     .min(1)
@@ -280,19 +146,7 @@ export const updateChallanController = async (
     // 2. Get challan ID from URL
     // --------------------------------------------------
 
-    const challanId = Number(req.params.id);
-
-    if (
-      !Number.isInteger(challanId) ||
-      challanId <= 0
-    ) {
-      res.status(400).json({
-        success: false,
-        message: "Invalid challan ID"
-      });
-
-      return;
-    }
+    const challanId = parseId(req.params.id, "challan ID");
 
     // --------------------------------------------------
     // 3. Get retailer/user ID

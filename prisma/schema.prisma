@@ -28,7 +28,14 @@ retailerEmail         String?
 retailerLogoUrl       String?
 retailerQuote         String?
 retailerLegalTerm     String?
-  entries Entry[]
+  entries       Entry[]
+  voidedEntries Entry[] @relation("EntryVoidedBy")
+  vehicles      Vehicle[]
+  drivers       Driver[]
+  customers     Customer[]
+  trips         Trip[]
+  invoices      Invoice[]
+  counters      DocumentCounter[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -96,6 +103,23 @@ model Entry {
     status      String @default("ACTIVE")
   orderStatus String @default("PENDING")
 
+  /// Who pays the freight. Empty on receipts made before billing existed.
+  paymentType PaymentType?
+
+  tripId    Int?
+  invoiceId Int?
+
+  trip    Trip?    @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  invoice Invoice? @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  invoiceItems InvoiceItem[]
+
+  voidedAt   DateTime?
+  voidReason String?
+  voidedById Int?
+
+  voidedBy User? @relation("EntryVoidedBy", fields: [voidedById], references: [id], onDelete: Restrict)
+
   retailer User @relation(fields: [retailerId], references: [id], onDelete: Restrict)
 
   challan Challan? @relation(fields: [challanId], references: [id], onDelete: SetNull)
@@ -110,6 +134,8 @@ model Entry {
   @@index([truckNo])
   @@index([eWayBillNo])
   @@index([challanId])
+  @@index([tripId])
+  @@index([invoiceId])
 }
 
 model EntryItem {
@@ -171,4 +197,221 @@ model ChallanItem {
 
   @@index([challanId])
   @@index([productId])
+}
+
+enum PaymentType {
+  /// The consignor pays.
+  PAID
+  /// The consignee pays.
+  TO_PAY
+}
+
+enum VehicleOwnership {
+  OWN
+  HIRED
+}
+
+enum TripStatus {
+  PLANNED
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+enum TaxType {
+  /// Within one state: half central, half state GST.
+  CGST_SGST
+  /// Between states.
+  IGST
+}
+
+enum InvoiceStatus {
+  ISSUED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  BANK
+  CHEQUE
+}
+
+/// Gives each retailer consecutive document numbers, one row per series.
+model DocumentCounter {
+  retailerId Int
+  series     String
+  lastNumber Int
+
+  retailer User @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+
+  @@id([retailerId, series])
+}
+
+model Vehicle {
+  id         Int              @id @default(autoincrement())
+  retailerId Int
+  vehicleNo  String
+  ownership  VehicleOwnership
+  /// Only for hired vehicles.
+  ownerName   String?
+  ownerMobile String?
+  capacityKg  Decimal? @db.Decimal(12, 3)
+  isActive    Boolean  @default(true)
+
+  retailer User   @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+  trips    Trip[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([retailerId, vehicleNo])
+}
+
+model Driver {
+  id            Int       @id @default(autoincrement())
+  retailerId    Int
+  name          String
+  mobile        String?
+  licenceNo     String?
+  licenceExpiry DateTime? @db.Date
+  isActive      Boolean   @default(true)
+
+  retailer User   @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+  trips    Trip[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([retailerId])
+}
+
+model Trip {
+  id           Int        @id @default(autoincrement())
+  retailerId   Int
+  tripNo       String
+  vehicleId    Int
+  driverId     Int
+  fromLocation String
+  toLocation   String
+  plannedDate  DateTime?  @db.Date
+  status       TripStatus @default(PLANNED)
+  /// Only for hired vehicles.
+  hireAmount   Decimal?   @db.Decimal(14, 2)
+  advancePaid  Decimal?   @db.Decimal(14, 2)
+  notes        String?
+  dispatchedAt DateTime?
+  deliveredAt  DateTime?
+  cancelledAt  DateTime?
+
+  retailer User    @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+  vehicle  Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driver   Driver  @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  entries  Entry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([retailerId, tripNo])
+  @@index([vehicleId])
+  @@index([driverId])
+}
+
+model Customer {
+  id         Int     @id @default(autoincrement())
+  retailerId Int
+  name       String
+  gstNo      String?
+  mobile     String?
+  email      String?
+  address    String?
+  isActive   Boolean @default(true)
+
+  retailer User      @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+  invoices Invoice[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([retailerId, name])
+}
+
+model Invoice {
+  id         Int           @id @default(autoincrement())
+  retailerId Int
+  invoiceNo  String
+  customerId Int
+  status     InvoiceStatus @default(ISSUED)
+
+  /// The customer as it was when the invoice was issued.
+  customerName    String
+  customerGstNo   String?
+  customerAddress String?
+
+  issueDate DateTime  @db.Date
+  dueDate   DateTime? @db.Date
+  notes     String?
+
+  taxType  TaxType
+  gstRate  Decimal @db.Decimal(5, 2)
+  subtotal Decimal @db.Decimal(14, 2)
+  cgst     Decimal @db.Decimal(14, 2)
+  sgst     Decimal @db.Decimal(14, 2)
+  igst     Decimal @db.Decimal(14, 2)
+  total    Decimal @db.Decimal(14, 2)
+
+  /// Sum of the payments that were not reversed.
+  amountPaid Decimal @default(0) @db.Decimal(14, 2)
+
+  cancelledAt  DateTime?
+  cancelReason String?
+
+  retailer User          @relation(fields: [retailerId], references: [id], onDelete: Restrict)
+  customer Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  items    InvoiceItem[]
+  payments Payment[]
+  /// Receipts billed by this invoice. Empty after it is cancelled.
+  entries  Entry[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([retailerId, invoiceNo])
+  @@index([customerId])
+}
+
+/// What was printed on the invoice. Kept when the invoice is cancelled.
+model InvoiceItem {
+  id            Int     @id @default(autoincrement())
+  invoiceId     Int
+  entryId       Int
+  receiptNumber String
+  description   String
+  weightKg      Decimal @db.Decimal(12, 3)
+  amount        Decimal @db.Decimal(14, 2)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  entry   Entry   @relation(fields: [entryId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@index([entryId])
+}
+
+model Payment {
+  id        Int           @id @default(autoincrement())
+  invoiceId Int
+  amount    Decimal       @db.Decimal(14, 2)
+  method    PaymentMethod
+  reference String?
+  paidOn    DateTime      @db.Date
+
+  /// A wrong payment is reversed, not deleted.
+  reversedAt    DateTime?
+  reverseReason String?
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+
+  @@index([invoiceId])
 }

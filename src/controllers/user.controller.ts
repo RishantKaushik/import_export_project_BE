@@ -7,6 +7,12 @@ import {
 import { z } from "zod";
 
 import {
+  passwordSchema,
+  usernameSchema
+} from "../validators/user.validator";
+import { optionalText, parseId } from "../utils/validation";
+
+import {
   createUser,
   getUsers,
   getUserById,
@@ -14,170 +20,45 @@ import {
   updateUserStatus
 } from "../services/user.service";
 
+/** A field left blank is saved as empty (null). */
+const retailerDetails = {
+  retailerGstNo: optionalText(z.string().trim().max(50)),
+  retailerShopName: optionalText(z.string().trim().max(200)),
+  retailerLogoSlogan: optionalText(z.string().trim().max(500)),
+  retailerOfficeAddress: optionalText(z.string().trim().max(500)),
+  retailerMobileNo: optionalText(z.string().trim().max(20)),
+  alternateNo: optionalText(z.string().trim().max(20)),
+  retailerEmail: optionalText(
+    z.string().trim().email("Enter a valid email address").max(255)
+  ),
+  retailerLogoUrl: optionalText(
+    z
+      .string()
+      .trim()
+      .url({
+        protocol: /^https?$/,
+        message: "Enter a valid logo URL starting with http:// or https://"
+      })
+      .max(2000)
+  ),
+  retailerQuote: optionalText(z.string().trim().max(1000)),
+  retailerLegalTerm: optionalText(z.string().trim().max(5000))
+};
+
 const createUserSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(2)
-    .max(100),
-
-  username: z
-    .string()
-    .trim()
-    .min(3)
-    .max(50)
-    .regex(
-      /^[a-zA-Z0-9_.-]+$/,
-      "Username contains invalid characters"
-    ),
-
-  password: z
-    .string()
-    .min(8)
-    .max(100),
-
-retailerGstNo: z
-  .string()
-  .trim()
-  .max(50)
-  .optional(),
-
-retailerShopName: z
-  .string()
-  .trim()
-  .max(200)
-  .optional(),
-
-retailerLogoSlogan: z
-  .string()
-  .trim()
-  .max(500)
-  .optional(),
-
-retailerOfficeAddress: z
-  .string()
-  .trim()
-  .max(500)
-  .optional(),
-
-retailerMobileNo: z
-  .string()
-  .trim()
-  .max(20)
-  .optional(),
-
-alternateNo: z
-  .string()
-  .trim()
-  .max(20)
-  .optional(),
-
-retailerEmail: z
-  .string()
-  .trim()
-  .email()
-  .max(255)
-  .optional(),
-
-retailerLogoUrl: z
-  .string()
-  .trim()
-  .url()
-  .optional(),
-
-retailerQuote: z
-  .string()
-  .trim()
-  .max(1000)
-  .optional(),
-
-retailerLegalTerm: z
-  .string()
-  .trim()
-  .max(5000)
-  .optional(),
+  name: z.string().trim().min(2).max(100),
+  username: usernameSchema,
+  password: passwordSchema,
+  ...retailerDetails
 });
 
 const updateUserSchema = z.object({
-  name: z
-    .string()
-    .trim()
-    .min(1)
-    .max(150)
-    .optional(),
-
-  username: z
-    .string()
-    .trim()
-    .min(3)
-    .max(100)
-    .optional(),
-
-  password: z
-    .string()
-    .min(6)
-    .optional(),
-
-  retailerGstNo: z
-    .string()
-    .trim()
-    .max(50)
-    .optional(),
-
-  retailerShopName: z
-    .string()
-    .trim()
-    .max(200)
-    .optional(),
-
-  retailerLogoSlogan: z
-    .string()
-    .trim()
-    .max(500)
-    .optional(),
-
-  retailerOfficeAddress: z
-    .string()
-    .trim()
-    .max(500)
-    .optional(),
-
-  retailerMobileNo: z
-    .string()
-    .trim()
-    .max(20)
-    .optional(),
-
-  alternateNo: z
-    .string()
-    .trim()
-    .max(20)
-    .optional(),
-
-  retailerEmail: z
-    .string()
-    .trim()
-    .email()
-    .max(255)
-    .optional(),
-
-  retailerLogoUrl: z
-    .string()
-    .trim()
-    .url()
-    .optional(),
-
-  retailerQuote: z
-    .string()
-    .trim()
-    .max(1000)
-    .optional(),
-
-  retailerLegalTerm: z
-    .string()
-    .trim()
-    .max(5000)
-    .optional()
+  name: z.string().trim().min(1).max(150).optional(),
+  // The full username rule is applied only when the username changes, so
+  // that an older account can still be edited.
+  username: z.string().trim().min(3).max(100).optional(),
+  password: passwordSchema.optional(),
+  ...retailerDetails
 });
 
 const statusSchema = z.object({
@@ -228,14 +109,7 @@ export const getUserController = async (
   next: NextFunction
 ) => {
   try {
-    const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid user ID"
-      });
-    }
+    const id = parseId(req.params.id, "user ID");
 
     const user = await getUserById(id);
 
@@ -261,14 +135,7 @@ export const updateUserController = async (
   next: NextFunction
 ) => {
   try {
-    const id = Number(req.params.id);
-
-    if (!Number.isInteger(id) || id <= 0) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid user ID"
-      });
-    }
+    const id = parseId(req.params.id, "user ID");
 
     const data =
       updateUserSchema.parse(req.body);
@@ -292,14 +159,7 @@ export const updateUserStatusController =
     next: NextFunction
   ) => {
     try {
-      const id = Number(req.params.id);
-
-      if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid user ID"
-        });
-      }
+      const id = parseId(req.params.id, "user ID");
 
       const data =
         statusSchema.parse(req.body);
@@ -307,7 +167,8 @@ export const updateUserStatusController =
       const user =
         await updateUserStatus(
           id,
-          data.isActive
+          data.isActive,
+          req.user.id
         );
 
       return res.status(200).json({

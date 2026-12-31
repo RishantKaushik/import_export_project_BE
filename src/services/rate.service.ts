@@ -1,3 +1,4 @@
+import { AppError } from "../utils/app-error";
 import { prisma } from "../config/database";
 
 interface CreateRateInput {
@@ -8,53 +9,63 @@ interface CreateRateInput {
 export const createRate = async (
   data: CreateRateInput
 ) => {
-  const product =
-    await prisma.product.findUnique({
+  return prisma.$transaction(async (tx) => {
+    // Price changes of one product run one after the other, so that only one
+    // rate can end up active.
+    await tx.$queryRaw`SELECT "id" FROM "Product" WHERE "id" = ${data.productId} FOR UPDATE`;
+
+    const product =
+      await tx.product.findUnique({
+        where: {
+          id: data.productId
+        }
+      });
+
+    if (!product) {
+      throw new AppError(
+        404,
+        "Product not found"
+      );
+    }
+
+    if (!product.isActive) {
+      throw new AppError(
+        400,
+        "Cannot create rate for inactive product"
+      );
+    }
+
+    // Deactivate the currently active rate.
+    await tx.rate.updateMany({
       where: {
-        id: data.productId
+        productId: data.productId,
+        isActive: true
+      },
+
+      data: {
+        isActive: false,
+        effectiveTo: new Date()
       }
     });
 
-  if (!product) {
-    throw new Error("Product not found");
-  }
+    return tx.rate.create({
+      data: {
+        productId: data.productId,
+        ratePerKg: data.ratePerKg,
+        effectiveFrom: new Date(),
+        isActive: true
+      },
 
-  if (!product.isActive) {
-    throw new Error(
-      "Cannot create rate for inactive product"
-    );
-  }
-
-  // Deactivate the currently active rate.
-  await prisma.rate.updateMany({
-    where: {
-      productId: data.productId,
-      isActive: true
-    },
-
-    data: {
-      isActive: false,
-      effectiveTo: new Date()
-    }
-  });
-
-  return prisma.rate.create({
-    data: {
-      productId: data.productId,
-      ratePerKg: data.ratePerKg,
-      effectiveFrom: new Date(),
-      isActive: true
-    },
-
-    include: {
-      product: {
-        select: {
-          id: true,
-          name: true,
-          code: true
+      include: {
+        product: {
+          select: {
+            id: true,
+            name: true,
+            code: true
+          }
         }
       }
-    }
+    });
   });
 };
 

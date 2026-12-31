@@ -14,39 +14,37 @@ import { authorizeRoles } from "../middleware/role.middleware";
 
 const router = Router();
 
-// router.use(
-//   authenticate,
-//   authorizeRoles("ADMIN")
-// );
-
 router.use(
   authenticate
 );
 
 router.post(
   "/",
+  authorizeRoles("ADMIN"),
   createProductController
 );
 
 router.get(
   "/",
-    authorizeRoles("ADMIN", "RETAILER"),
+  authorizeRoles("ADMIN", "RETAILER"),
   getProductsController
 );
 
 router.get(
   "/:id",
-    authorizeRoles("ADMIN", "RETAILER"),
+  authorizeRoles("ADMIN", "RETAILER"),
   getProductController
 );
 
 router.put(
   "/:id",
+  authorizeRoles("ADMIN"),
   updateProductController
 );
 
 router.patch(
   "/:id/status",
+  authorizeRoles("ADMIN"),
   updateProductStatusController
 );
 

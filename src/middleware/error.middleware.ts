@@ -4,61 +4,76 @@ import {
   NextFunction
 } from "express";
 
+import { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
 
+import { AppError } from "../utils/app-error";
+
+const describeError = (
+  error: unknown
+): { status: number; message: string; errors?: unknown } => {
+  if (error instanceof AppError) {
+    return { status: error.statusCode, message: error.message };
+  }
+
+  if (error instanceof ZodError) {
+    const [first] = error.issues;
+    const field = first?.path.join(".");
+
+    return {
+      status: 400,
+      message: first
+        ? `Validation failed: ${field ? `${field}: ` : ""}${first.message}`
+        : "Validation failed",
+      errors: error.issues
+    };
+  }
+
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === "P2002") {
+      return {
+        status: 409,
+        message: "A record with the same value already exists"
+      };
+    }
+
+    if (error.code === "P2025") {
+      return { status: 404, message: "Record not found" };
+    }
+  }
+
+  // Errors raised by Express itself: broken JSON, body too large,
+  // malformed URL.
+  if (error instanceof Error && "status" in error) {
+    const status = Number(error.status);
+
+    if (status === 413) {
+      return { status, message: "The request is too large" };
+    }
+
+    if (status >= 400 && status < 500) {
+      return { status, message: "The request could not be read" };
+    }
+  }
+
+  return { status: 500, message: "Internal server error" };
+};
+
 export const errorMiddleware = (
-  error: any,
-  _req: Request,
+  error: unknown,
+  req: Request,
   res: Response,
   _next: NextFunction
 ) => {
-  console.error(error);
+  const { status, message, errors } = describeError(error);
 
-  if (error instanceof ZodError) {
-    return res.status(400).json({
-      success: false,
-      message: "Validation failed",
-      errors: error.issues
-    });
+  if (status >= 500) {
+    console.error(`${req.method} ${req.path} failed:`, error);
   }
 
-  if (
-    error instanceof Error &&
-    error.message === "Username already exists"
-  ) {
-    return res.status(409).json({
-      success: false,
-      message: error.message
-    });
-  }
-
-  if (
-    error instanceof Error &&
-    error.message === "User not found"
-  ) {
-    return res.status(404).json({
-      success: false,
-      message: error.message
-    });
-  }
-
-  if (
-    error instanceof Error &&
-    (
-      error.message ===
-        "Invalid username or password" ||
-      error.message ===
-        "User account is disabled"
-    )
-  ) {
-    return res.status(401).json({
-      success: false,
-      message: error.message
-    });
-  }
-
-  return res.status(500).json({
+  return res.status(status).json({
     success: false,
-    message: "Internal server error"
+    message,
+    ...(errors ? { errors } : {})
   });
 };

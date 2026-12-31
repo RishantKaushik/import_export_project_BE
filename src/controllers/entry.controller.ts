@@ -7,11 +7,16 @@ import {
   createEntry,
   updateEntry,
   getAllEntries,
+  voidEntry,
+  ENTRY_STATUSES,
   getEntryByReceiptNumber,
   getEntryByChallanId
 } from "../services/entry.service";
 
 import { z } from "zod";
+
+import { idSchema, parseId, weightSchema } from "../utils/validation";
+import { queryFlag } from "../utils/list";
 
 
 
@@ -29,28 +34,21 @@ import { z } from "zod";
  * ============================================================
  */
 
-const entryItemSchema = z.object({
-  productId: z.number().int().positive(),
+const paymentTypeSchema = z.enum(["PAID", "TO_PAY"]).optional();
 
-  weightKg: z
-    .number()
-    .positive()
-    .max(999999)
+const entryItemSchema = z.object({
+  productId: idSchema,
+
+  weightKg: weightSchema
 });
 
 const createEntrySchema = z.object({
   items: z
     .array(
       z.object({
-        productId: z
-          .number()
-          .int()
-          .positive(),
+        productId: idSchema,
 
-        weightKg: z
-          .number()
-          .positive()
-          .max(999999)
+        weightKg: weightSchema
       })
     )
     .min(1, "At least one product item is required"),
@@ -100,8 +98,9 @@ const createEntrySchema = z.object({
     .string()
     .trim()
     .min(1, "Truck number is required")
-    .max(30)
-});
+    .max(30),
+
+  paymentType: paymentTypeSchema});
 
 const updateEntrySchema = z.object({
 
@@ -109,13 +108,6 @@ const updateEntrySchema = z.object({
     .array(entryItemSchema)
     .min(1, "At least one product is required")
     .optional(),
-challanNo: z
-  .string()
-  .trim()
-  .min(1)
-  .max(50)
-  .optional(),
-
   consignorName: z
     .string()
     .trim()
@@ -170,9 +162,29 @@ challanNo: z
     .trim()
     .min(1)
     .max(30)
-    .optional()
+    .optional(),
+
+  paymentType: paymentTypeSchema
 });
 
+
+const voidEntrySchema = z.object({
+  reason: z
+    .string({ error: "Enter a reason" })
+    .trim()
+    .min(1, "Enter a reason")
+    .max(300)
+});
+
+const listQuerySchema = z.object({
+  page: z.coerce.number().int().positive().max(1_000_000).default(1),
+  limit: z.coerce.number().int().positive().default(20),
+  search: z.string().trim().max(100).optional(),
+  status: z.enum(ENTRY_STATUSES).optional(),
+  unassigned: queryFlag,
+  uninvoiced: queryFlag,
+  payer: z.string().trim().max(150).optional()
+});
 
 /*
  * ============================================================
@@ -250,21 +262,7 @@ export const updateEntryController = async (
      * Validate Entry ID.
      */
 
-    const entryId =
-      Number(req.params.id);
-
-    if (
-      !Number.isInteger(entryId) ||
-      entryId <= 0
-    ) {
-
-      res.status(400).json({
-        success: false,
-        message: "Invalid entry ID"
-      });
-
-      return;
-    }
+    const entryId = parseId(req.params.id, "entry ID");
 
 
     /*
@@ -300,6 +298,27 @@ export const updateEntryController = async (
     next(error);
   }
 };
+export const voidEntryController = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  try {
+    const entryId = parseId(req.params.id, "entry ID");
+    const { reason } = voidEntrySchema.parse(req.body);
+
+    const entry = await voidEntry(entryId, req.user, reason);
+
+    res.status(200).json({
+      success: true,
+      message: "Receipt voided successfully",
+      data: entry
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const getAllEntriesController = async (
   req: Request,
   res: Response,
@@ -308,27 +327,15 @@ export const getAllEntriesController = async (
 
   try {
 
-    const page =
-      Number(req.query.page) || 1;
+    const { limit, ...query } =
+      listQuerySchema.parse(req.query);
 
-    const limit =
-      Number(req.query.limit) || 20;
-
-    if (page <= 0 || limit <= 0) {
-      res.status(400).json({
-        success: false,
-        message: "Page and limit must be greater than 0"
-      });
-      return;
-    }
-
-    const result =
-      await getAllEntries({
-        userId: req.user.id,
-        role: req.user.role,
-        page,
-        limit: Math.min(limit, 100)
-      });
+    const result = await getAllEntries({
+      userId: req.user.id,
+      role: req.user.role,
+      ...query,
+      limit: Math.min(limit, 100)
+    });
 
     res.status(200).json({
       success: true,
@@ -380,11 +387,6 @@ export const getEntryByReceiptNumberController = async (
       return;
     }
 
-    // --------------------------------------------------
-    // 3. Get retailer ID
-    // --------------------------------------------------
-
-    const retailerId = req.user.id;
 
     // --------------------------------------------------
     // 4. Fetch receipt
@@ -393,7 +395,7 @@ export const getEntryByReceiptNumberController = async (
     const entry =
       await getEntryByReceiptNumber(
         receiptNo,
-        retailerId
+        req.user
       );
 
     if (!entry) {
@@ -444,27 +446,8 @@ export const getEntryByChallanIdController = async (
     // 2. Get challan ID
     // --------------------------------------------------
 
-    const challanId = Number(
-      req.params.challanId
-    );
+    const challanId = parseId(req.params.challanId, "challan ID");
 
-    if (
-      !Number.isInteger(challanId) ||
-      challanId <= 0
-    ) {
-      res.status(400).json({
-        success: false,
-        message: "Invalid challan ID"
-      });
-
-      return;
-    }
-
-    // --------------------------------------------------
-    // 3. Get retailer ID
-    // --------------------------------------------------
-
-    const retailerId = req.user.id;
 
     // --------------------------------------------------
     // 4. Fetch entry by challan
@@ -473,7 +456,7 @@ export const getEntryByChallanIdController = async (
     const entry =
       await getEntryByChallanId(
         challanId,
-        retailerId
+        req.user
       );
 
     if (!entry) {
